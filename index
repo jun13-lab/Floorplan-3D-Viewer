@@ -1,0 +1,1585 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>FloorPlan 3D Viewer (Schema v1.0)</title>
+  <style>
+    :root {
+      --bg: #eef1f5;
+      --panel: rgba(20, 24, 31, 0.84);
+      --panel-solid: #161a22;
+      --panel-border: rgba(255, 255, 255, 0.14);
+      --text: #f3f5f8;
+      --muted: #9aa4b2;
+      --accent: #3b82f6;
+      --accent-active: #2563eb;
+      --danger: #ef4444;
+      --ok: #10b981;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      color: var(--text);
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      touch-action: none;
+    }
+
+    /* Top Bar */
+    .topbar {
+      position: fixed;
+      top: calc(10px + var(--safe-top));
+      left: 10px;
+      right: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .brand-chip, .action-group {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 6px 10px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+    }
+
+    .brand-chip {
+      max-width: 55%;
+      overflow: hidden;
+    }
+
+    #planTitle {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #planMeta {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .btn.active {
+      background: var(--accent);
+      border-color: rgba(255, 255, 255, 0.25);
+      color: #fff;
+    }
+
+    /* Bottom Dock */
+    .bottom-dock {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      bottom: calc(10px + var(--safe-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .scroll-row {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding: 6px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+    }
+
+    .scroll-row::-webkit-scrollbar {
+      display: none;
+    }
+
+    .pill {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 7px 11px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex: 0 0 auto;
+      cursor: pointer;
+    }
+
+    .pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      top: calc(64px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      background: rgba(16, 20, 28, 0.92);
+      color: #fff;
+      font-size: 12px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--panel-border);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 30;
+      white-space: nowrap;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 10, 15, 0.65);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 40;
+      padding: 12px;
+      padding-bottom: calc(12px + var(--safe-bottom));
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-sheet {
+      width: 100%;
+      max-width: 760px;
+      height: min(82dvh, 720px);
+      background: var(--panel-solid);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--panel-border);
+    }
+
+    .modal-header h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .modal-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 14px;
+      gap: 8px;
+      min-height: 0;
+    }
+
+    #jsonError {
+      display: none;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      color: #fecaca;
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+
+    #jsonInput {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      resize: none;
+      background: #0d1016;
+      color: #e5e7eb;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 16px; /* 16px以上でiOS Safariの自動ズームを防止 */
+      line-height: 1.45;
+      -webkit-user-select: text;
+      user-select: text;
+      outline: none;
+    }
+
+    #jsonInput:focus {
+      border-color: var(--accent);
+    }
+
+    .modal-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      border-top: 1px solid var(--panel-border);
+    }
+
+    .footer-left, .footer-right {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .compass-badge {
+      position: fixed;
+      top: calc(56px + var(--safe-top));
+      right: 10px;
+      background: var(--panel);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 5px 8px;
+      font-size: 11px;
+      color: var(--muted);
+      z-index: 9;
+      pointer-events: none;
+    }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div class="topbar">
+    <div class="brand-chip">
+      <div>
+        <div id="planTitle">Floor_Plan_Study</div>
+        <div id="planMeta">910mm module</div>
+      </div>
+    </div>
+    <div class="action-group">
+      <button id="btnOpenJson" class="btn primary" type="button">JSON編集</button>
+    </div>
+  </div>
+
+  <div class="compass-badge" id="compassBadge">N: -Z / E: +X</div>
+
+  <div id="toast"></div>
+
+  <div class="bottom-dock">
+    <div class="scroll-row" id="toggleBar">
+      <button class="pill active" id="tgCeiling" type="button">天井: 半透明</button>
+      <button class="pill active" id="tgClearance" type="button">クリアランス</button>
+      <button class="pill active" id="tgGrid" type="button">910グリッド</button>
+      <button class="pill active" id="tgLabels" type="button">ラベル</button>
+      <button class="pill" id="tgLookMode" type="button">操作: 中心回転</button>
+    </div>
+    <div class="scroll-row" id="cameraBar"></div>
+  </div>
+
+  <div class="modal-backdrop" id="jsonModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modalTitle">間取りJSON (Schema v1.0)</h2>
+        <button class="btn" id="btnCloseJson" type="button">閉じる</button>
+      </div>
+      <div class="modal-body">
+        <div id="jsonError"></div>
+        <textarea id="jsonInput" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+      </div>
+      <div class="modal-footer">
+        <div class="footer-left">
+          <button class="btn" id="btnFormatJson" type="button">整形</button>
+          <button class="btn" id="btnCopyJson" type="button">コピー</button>
+          <button class="btn" id="btnResetDefault" type="button">初期値</button>
+        </div>
+        <div class="footer-right">
+          <button class="btn primary" id="btnApplyJson" type="button">適用して保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const STORAGE_KEY = 'floorplan_3d_viewer_json_v1';
+
+    // スキーマ v1.0 初期サンプルデータ
+    const DEFAULT_PLAN = {
+      schema_version: '1.0',
+      meta: {
+        name: 'Floor_Plan_Study',
+        unit: 'mm',
+        module_mm: 910,
+        grid_step_mm: 227.5,
+        origin: 'NW_corner (+X=East, +Z=South, +Y=Up)',
+        default_wall_thickness_mm: 130,
+        default_ceiling_y_mm: 2400
+      },
+      zones: [
+        {
+          id: 'z_study',
+          label: '書斎',
+          bounds_mm: { x1: 0, z1: 0, x2: 1820, z2: 2730 },
+          floor_y_mm: 0,
+          floor_color: '#d4c4b0',
+          ceiling: { type: 'flat', height_mm: 2400 }
+        },
+        {
+          id: 'z_kitchen',
+          label: 'キッチン・ダイニング',
+          bounds_mm: { x1: 1820, z1: 0, x2: 6370, z2: 3640 },
+          floor_y_mm: 0,
+          floor_color: '#dfd0bc',
+          ceiling: { type: 'flat', height_mm: 2400 }
+        },
+        {
+          id: 'z_passage',
+          label: '通路',
+          bounds_mm: { x1: 0, z1: 2730, x2: 1820, z2: 3640 },
+          floor_y_mm: 0,
+          floor_color: '#dfd0bc',
+          ceiling: { type: 'flat', height_mm: 2400 }
+        },
+        {
+          id: 'z_living',
+          label: 'リビング (勾配天井)',
+          bounds_mm: { x1: 0, z1: 3640, x2: 4550, z2: 7735 },
+          floor_y_mm: 0,
+          floor_color: '#d8c3a5',
+          ceiling: {
+            type: 'sloped',
+            low_edge: 'south',
+            low_y_mm: 2400,
+            high_y_mm: 3400
+          }
+        },
+        {
+          id: 'z_tatami',
+          label: '小上がり畳 (+300)',
+          bounds_mm: { x1: 4550, z1: 3640, x2: 6370, z2: 5460 },
+          floor_y_mm: 300,
+          floor_color: '#c5c9a4',
+          ceiling: { type: 'flat', height_mm: 2400 }
+        },
+        {
+          id: 'z_hall',
+          label: 'ホール',
+          bounds_mm: { x1: 4550, z1: 5460, x2: 7280, z2: 7735 },
+          floor_y_mm: 0,
+          floor_color: '#e5ddd0',
+          ceiling: { type: 'flat', height_mm: 2400 }
+        }
+      ],
+      walls: [
+        // 外周
+        { id: 'w_north', start_mm: [0, 0], end_mm: [6370, 0], thickness_mm: 150, base_y_mm: 0, top_mode: 'to_ceiling', height_mm: null, openings: [
+          { id: 'op_win_n1', type: 'window', offset_mm: 455, width_mm: 600, sill_mm: 1100, head_mm: 2050 },
+          { id: 'op_win_n2', type: 'window', offset_mm: 4550, width_mm: 1200, sill_mm: 1100, head_mm: 2050 }
+        ]},
+        { id: 'w_west', start_mm: [0, 0], end_mm: [0, 7735], thickness_mm: 150, base_y_mm: 0, top_mode: 'to_ceiling', height_mm: null, openings: [
+          { id: 'op_win_w1', type: 'window', offset_mm: 4550, width_mm: 1650, sill_mm: 900, head_mm: 2100 }
+        ]},
+        { id: 'w_south', start_mm: [0, 7735], end_mm: [7280, 7735], thickness_mm: 150, base_y_mm: 0, top_mode: 'to_ceiling', height_mm: null, openings: [
+          { id: 'op_win_s1', type: 'window', offset_mm: 910, width_mm: 2560, sill_mm: 0, head_mm: 2200 }
+        ]},
+        { id: 'w_east_upper', start_mm: [6370, 0], end_mm: [6370, 1820], thickness_mm: 150, base_y_mm: 0, top_mode: 'to_ceiling', height_mm: null, openings: [] },
+        { id: 'w_east_stair', start_mm: [7280, 1820], end_mm: [7280, 7735], thickness_mm: 150, base_y_mm: 0, top_mode: 'to_ceiling', height_mm: null, openings: [] },
+        // 内壁・垂れ壁・腰壁
+        { id: 'w_study_east', start_mm: [1820, 0], end_mm: [1820, 2730], thickness_mm: 130, base_y_mm: 0, top_mode: 'to_ceiling', height_mm: null, openings: [] },
+        { id: 'w_study_south', start_mm: [0, 2730], end_mm: [1820, 2730], thickness_mm: 130, base_y_mm: 0, top_mode: 'to_ceiling', height_mm: null, openings: [
+          { id: 'op_nook', type: 'cased_opening', shape: 'gable', offset_mm: 455, width_mm: 910, sill_mm: 0, head_mm: 1950, gable_peak_mm: 2200 }
+        ]},
+        { id: 'w_kitchen_waist', start_mm: [2275, 1820], end_mm: [4775, 1820], thickness_mm: 130, base_y_mm: 0, top_mode: 'fixed', height_mm: 1050, openings: [] },
+        { id: 'w_stair_west', start_mm: [6370, 1820], end_mm: [6370, 5460], thickness_mm: 130, base_y_mm: 0, top_mode: 'to_ceiling', height_mm: null, openings: [] },
+        { id: 'w_hall_div', start_mm: [4550, 5460], end_mm: [6370, 5460], thickness_mm: 130, base_y_mm: 0, top_mode: 'to_ceiling', height_mm: null, openings: [
+          { id: 'op_door_hall', type: 'sliding_door', offset_mm: 455, width_mm: 910, sill_mm: 0, head_mm: 2100 }
+        ]}
+      ],
+      stairs: [
+        {
+          id: 'st_main',
+          label: '階段',
+          bounds_mm: { x1: 6370, z1: 1820, x2: 7280, z2: 5460 },
+          direction: 'south_to_north',
+          steps: 13,
+          bottom_y_mm: -2800,
+          top_y_mm: 0
+        }
+      ],
+      fixtures: [
+        {
+          id: 'fx_cupboard',
+          label: 'カップボード',
+          category: 'cabinet',
+          center_mm: [3500, 300],
+          size_mm: [2550, 450, 2350],
+          elevation_mm: 0,
+          rotation_deg: 0,
+          clearance_mm: { front: 900, back: 0, left: 0, right: 0 },
+          color: '#e6e2da'
+        },
+        {
+          id: 'fx_fridge',
+          label: '冷蔵庫',
+          category: 'appliance',
+          center_mm: [5250, 425],
+          size_mm: [685, 700, 1830],
+          elevation_mm: 0,
+          rotation_deg: 0,
+          clearance_mm: { front: 800, back: 0, left: 50, right: 50 },
+          color: '#cfd4d8'
+        },
+        {
+          id: 'fx_kitchen',
+          label: 'キッチン本体',
+          category: 'kitchen',
+          center_mm: [3525, 1450],
+          size_mm: [2500, 650, 850],
+          elevation_mm: 0,
+          rotation_deg: 180,
+          clearance_mm: { front: 900, back: 0, left: 0, right: 0 },
+          color: '#f3f1ec'
+        },
+        {
+          id: 'fx_dining',
+          label: 'ダイニングテーブル',
+          category: 'table',
+          center_mm: [3640, 2850],
+          size_mm: [1800, 850, 720],
+          elevation_mm: 0,
+          rotation_deg: 0,
+          clearance_mm: { front: 750, back: 750, left: 600, right: 600 },
+          color: '#c29b72'
+        },
+        {
+          id: 'fx_sofa',
+          label: 'ソファ',
+          category: 'sofa',
+          center_mm: [2275, 5600],
+          size_mm: [2200, 900, 780],
+          elevation_mm: 0,
+          rotation_deg: 0,
+          clearance_mm: { front: 600, back: 0, left: 0, right: 0 },
+          color: '#8c968e'
+        },
+        {
+          id: 'fx_desk',
+          label: '書斎デスク',
+          category: 'desk',
+          center_mm: [1430, 1200],
+          size_mm: [1400, 650, 720],
+          elevation_mm: 0,
+          rotation_deg: 270,
+          clearance_mm: { front: 800, back: 0, left: 0, right: 0 },
+          color: '#b88f64'
+        }
+      ],
+      cameras: [
+        {
+          id: 'cam_sw_ne',
+          label: '南西→北東',
+          pos_mm: [700, 1550, 7000],
+          target_mm: [4500, 1450, 1800],
+          fov: 58
+        },
+        {
+          id: 'cam_kitchen',
+          label: 'キッチン視点',
+          pos_mm: [3500, 1550, 1100],
+          target_mm: [2500, 1300, 5800],
+          fov: 60
+        },
+        {
+          id: 'cam_study',
+          label: '書斎入口',
+          pos_mm: [910, 1500, 3200],
+          target_mm: [910, 1350, 900],
+          fov: 62
+        }
+      ]
+    };
+
+    // --- State ---
+    const state = {
+      plan: null,
+      ceilingMode: 1, // 0: 非表示, 1: 半透明, 2: 不透明
+      showClearance: true,
+      showGrid: true,
+      showLabels: true,
+      lookAroundMode: false, // true: その場見回し, false: 中心回転
+      activeCamId: '__overview__',
+      floorCenter: new THREE.Vector3(3.5, 1.0, 3.5),
+      floorSpan: 8.0
+    };
+
+    // --- Three.js Core Setup ---
+    const container = document.getElementById('viewport');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeef1f5);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 150);
+    camera.position.set(10, 10, 13);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.09;
+    controls.screenSpacePanning = true;
+    controls.minDistance = 0.02;
+    controls.maxDistance = 45;
+    controls.maxPolarAngle = Math.PI * 0.96; // 室内から天井を見上げられる角度を確保
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xc7cdd6, 0.95);
+    hemiLight.position.set(0, 20, 0);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff9ee, 1.15);
+    dirLight.position.set(12, 18, 10);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    dirLight.shadow.camera.near = 1;
+    dirLight.shadow.camera.far = 50;
+    const dShadow = 14;
+    dirLight.shadow.camera.left = -dShadow;
+    dirLight.shadow.camera.right = dShadow;
+    dirLight.shadow.camera.top = dShadow;
+    dirLight.shadow.camera.bottom = -dShadow;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    const fillLight = new THREE.DirectionalLight(0xdce8ff, 0.4);
+    fillLight.position.set(-10, 8, -10);
+    scene.add(fillLight);
+
+    // Layer Groups
+    const rootGroup = new THREE.Group();
+    const floorGroup = new THREE.Group();
+    const ceilingGroup = new THREE.Group();
+    const wallGroup = new THREE.Group();
+    const stairGroup = new THREE.Group();
+    const fixtureGroup = new THREE.Group();
+    const clearanceGroup = new THREE.Group();
+    const gridGroup = new THREE.Group();
+    const labelGroup = new THREE.Group();
+
+    rootGroup.add(floorGroup, ceilingGroup, wallGroup, stairGroup, fixtureGroup, clearanceGroup, gridGroup, labelGroup);
+    scene.add(rootGroup);
+
+    // Camera transition state
+    let camAnim = null;
+
+    // --- Utilities ---
+    const mm = (v) => (Number(v) || 0) / 1000;
+
+    function disposeGroup(group) {
+      while (group.children.length > 0) {
+        const obj = group.children[0];
+        group.remove(obj);
+        obj.traverse((child) => {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            mats.forEach((m) => {
+              if (m.map) m.map.dispose();
+              m.dispose();
+            });
+          }
+        });
+      }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function createTextSprite(text, bgColor = 'rgba(20,24,31,0.78)') {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const fontSize = 30;
+      ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif`;
+      const metrics = ctx.measureText(text);
+      const padX = 18;
+      const padY = 10;
+      canvas.width = Math.ceil(metrics.width + padX * 2);
+      canvas.height = fontSize + padY * 2;
+
+      ctx.fillStyle = bgColor;
+      const r = 10;
+      ctx.beginPath();
+      ctx.roundRect(0, 0, canvas.width, canvas.height, r);
+      ctx.fill();
+
+      ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif`;
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.minFilter = THREE.LinearFilter;
+      const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      const scale = 0.0042;
+      sprite.scale.set(canvas.width * scale, canvas.height * scale, 1);
+      sprite.renderOrder = 20;
+      return sprite;
+    }
+
+    // --- Ceiling Height Calculation ---
+    function getZoneCeilingY(zone, x_mm, z_mm, defaultCeilY) {
+      const c = zone.ceiling;
+      if (!c) return defaultCeilY;
+      if (c.type === 'sloped') {
+        const b = zone.bounds_mm;
+        const low = c.low_y_mm ?? defaultCeilY;
+        const high = c.high_y_mm ?? defaultCeilY;
+        let t = 0;
+        if (c.low_edge === 'south') {
+          t = (b.z2 - z_mm) / Math.max(1, b.z2 - b.z1);
+        } else if (c.low_edge === 'north') {
+          t = (z_mm - b.z1) / Math.max(1, b.z2 - b.z1);
+        } else if (c.low_edge === 'west') {
+          t = (x_mm - b.x1) / Math.max(1, b.x2 - b.x1);
+        } else if (c.low_edge === 'east') {
+          t = (b.x2 - x_mm) / Math.max(1, b.x2 - b.x1);
+        }
+        t = Math.max(0, Math.min(1, t));
+        return low + t * (high - low);
+      }
+      return c.height_mm ?? defaultCeilY;
+    }
+
+    function getCeilingYAtPoint(x_mm, z_mm, zones, defaultCeilY) {
+      const eps = 20; // 境界線上の誤差吸収
+      let maxFound = -Infinity;
+      for (const z of zones) {
+        const b = z.bounds_mm;
+        if (x_mm >= b.x1 - eps && x_mm <= b.x2 + eps && z_mm >= b.z1 - eps && z_mm <= b.z2 + eps) {
+          const y = getZoneCeilingY(z, x_mm, z_mm, defaultCeilY);
+          if (y > maxFound) maxFound = y;
+        }
+      }
+      return maxFound === -Infinity ? defaultCeilY : maxFound;
+    }
+
+    // --- Geometry Builders ---
+    function buildZones(plan) {
+      const zones = plan.zones || [];
+      const defaultCeil = plan.meta?.default_ceiling_y_mm ?? 2400;
+      const slabThickness = 0.08;
+
+      for (const z of zones) {
+        const b = z.bounds_mm;
+        const w = mm(b.x2 - b.x1);
+        const d = mm(b.z2 - b.z1);
+        if (w <= 0 || d <= 0) continue;
+
+        const cx = mm((b.x1 + b.x2) / 2);
+        const cz = mm((b.z1 + b.z2) / 2);
+        const fy = mm(z.floor_y_mm ?? 0);
+
+        // 床スラブ（上面が floor_y_mm になるよう配置。小上がり段差も側面ごと表現）
+        const floorH = Math.max(slabThickness, fy + slabThickness);
+        const floorGeo = new THREE.BoxGeometry(w, floorH, d);
+        const floorMat = new THREE.MeshStandardMaterial({
+          color: z.floor_color || '#d8c3a5',
+          roughness: 0.85,
+          metalness: 0.02
+        });
+        const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+        floorMesh.position.set(cx, fy - floorH / 2, cz);
+        floorMesh.receiveShadow = true;
+        floorMesh.castShadow = fy > 0;
+        floorGroup.add(floorMesh);
+
+        // ゾーン境界線
+        const edgeGeo = new THREE.EdgesGeometry(floorGeo);
+        const edgeLine = new THREE.LineSegments(
+          edgeGeo,
+          new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.14 })
+        );
+        edgeLine.position.copy(floorMesh.position);
+        floorGroup.add(edgeLine);
+
+        // 天井メッシュ（フラット・勾配両対応）
+        const y00 = mm(getZoneCeilingY(z, b.x1, b.z1, defaultCeil));
+        const y10 = mm(getZoneCeilingY(z, b.x2, b.z1, defaultCeil));
+        const y11 = mm(getZoneCeilingY(z, b.x2, b.z2, defaultCeil));
+        const y01 = mm(getZoneCeilingY(z, b.x1, b.z2, defaultCeil));
+
+        const positions = new Float32Array([
+          mm(b.x1), y00, mm(b.z1),
+          mm(b.x2), y10, mm(b.z1),
+          mm(b.x2), y11, mm(b.z2),
+          mm(b.x1), y00, mm(b.z1),
+          mm(b.x2), y11, mm(b.z2),
+          mm(b.x1), y01, mm(b.z2)
+        ]);
+        const ceilGeo = new THREE.BufferGeometry();
+        ceilGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        ceilGeo.computeVertexNormals();
+
+        const ceilMat = new THREE.MeshStandardMaterial({
+          color: 0xf7f8fa,
+          roughness: 0.9,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.32,
+          depthWrite: false
+        });
+        const ceilMesh = new THREE.Mesh(ceilGeo, ceilMat);
+        ceilMesh.userData.isCeiling = true;
+        ceilingGroup.add(ceilMesh);
+
+        // 天井エッジ線（勾配の視認性を高める）
+        const linePts = [
+          new THREE.Vector3(mm(b.x1), y00, mm(b.z1)),
+          new THREE.Vector3(mm(b.x2), y10, mm(b.z1)),
+          new THREE.Vector3(mm(b.x2), y11, mm(b.z2)),
+          new THREE.Vector3(mm(b.x1), y01, mm(b.z2)),
+          new THREE.Vector3(mm(b.x1), y00, mm(b.z1))
+        ];
+        const ceilLine = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(linePts),
+          new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.4 })
+        );
+        ceilingGroup.add(ceilLine);
+
+        // ゾーンラベル
+        if (z.label) {
+          const sp = createTextSprite(z.label, 'rgba(30, 41, 59, 0.72)');
+          sp.position.set(cx, fy + 0.16, cz);
+          labelGroup.add(sp);
+        }
+      }
+    }
+
+    function buildWalls(plan) {
+      const walls = plan.walls || [];
+      const zones = plan.zones || [];
+      const defaultThick = plan.meta?.default_wall_thickness_mm ?? 130;
+      const defaultCeil = plan.meta?.default_ceiling_y_mm ?? 2400;
+
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: 0xf4f3ef,
+        roughness: 0.88,
+        metalness: 0.02
+      });
+      const wallEdgeMat = new THREE.LineBasicMaterial({
+        color: 0x475569,
+        transparent: true,
+        opacity: 0.28
+      });
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0x93c5fd,
+        transparent: true,
+        opacity: 0.34,
+        roughness: 0.15,
+        metalness: 0.05,
+        side: THREE.DoubleSide
+      });
+      const frameMat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        roughness: 0.6
+      });
+
+      for (const w of walls) {
+        const [sx, sz] = w.start_mm;
+        const [ex, ez] = w.end_mm;
+        const dx = ex - sx;
+        const dz = ez - sz;
+        const L = Math.hypot(dx, dz);
+        if (L < 1) continue;
+
+        const ux = dx / L;
+        const uz = dz / L;
+        const nx = -uz; // 法線
+        const nz = ux;
+
+        const thick = mm(w.thickness_mm ?? defaultThick);
+        const baseY = w.base_y_mm ?? 0;
+
+        const getTopY = (u_mm) => {
+          if (w.top_mode === 'fixed' && w.height_mm != null) {
+            return baseY + w.height_mm;
+          }
+          const wx = sx + ux * u_mm;
+          const wz = sz + uz * u_mm;
+          const yC = getCeilingYAtPoint(wx, wz, zones, defaultCeil);
+          const yL = getCeilingYAtPoint(wx + nx * 25, wz + nz * 25, zones, defaultCeil);
+          const yR = getCeilingYAtPoint(wx - nx * 25, wz - nz * 25, zones, defaultCeil);
+          return Math.max(yC, yL, yR);
+        };
+
+        const group = new THREE.Group();
+        group.position.set(mm(sx), 0, mm(sz));
+        group.rotation.y = -Math.atan2(dz, dx);
+
+        const pushExtrudedShape = (shape) => {
+          const geo = new THREE.ExtrudeGeometry(shape, {
+            depth: thick,
+            bevelEnabled: false,
+            curveSegments: 1
+          });
+          geo.translate(0, 0, -thick / 2);
+          const mesh = new THREE.Mesh(geo, wallMat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          group.add(mesh);
+
+          const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 22), wallEdgeMat);
+          group.add(edges);
+        };
+
+        // 指定区間の底辺ポリライン〜上端プロファイルを押し出すヘルパー
+        const addWallSegment = (u0, u1, bottomPts) => {
+          if (u1 - u0 < 1) return;
+          const steps = Math.max(1, Math.ceil((u1 - u0) / 227.5));
+          const topPts = [];
+          let validHeight = false;
+          for (let i = steps; i >= 0; i--) {
+            const u = u0 + ((u1 - u0) * i) / steps;
+            const ty = getTopY(u);
+            topPts.push([u, ty]);
+            if (ty > bottomPts[0][1] + 5) validHeight = true;
+          }
+          if (!validHeight) return;
+
+          const shape = new THREE.Shape();
+          shape.moveTo(mm(bottomPts[0][0]), mm(bottomPts[0][1]));
+          for (let i = 1; i < bottomPts.length; i++) {
+            shape.lineTo(mm(bottomPts[i][0]), mm(bottomPts[i][1]));
+          }
+          for (const [u, ty] of topPts) {
+            shape.lineTo(mm(u), mm(ty));
+          }
+          shape.closePath();
+          pushExtrudedShape(shape);
+        };
+
+        const openings = [...(w.openings || [])].sort((a, b) => a.offset_mm - b.offset_mm);
+        let cursor = 0;
+
+        for (const op of openings) {
+          const u0 = Math.max(cursor, Math.min(L, op.offset_mm));
+          const u1 = Math.max(u0, Math.min(L, op.offset_mm + op.width_mm));
+          if (u0 > cursor + 1) {
+            addWallSegment(cursor, u0, [[cursor, baseY], [u0, baseY]]);
+          }
+
+          const sill = op.sill_mm ?? 0;
+          const head = op.head_mm ?? 2000;
+          const opW = u1 - u0;
+
+          if (opW > 1) {
+            // 開口下部（腰壁）
+            if (sill > baseY + 5) {
+              const lowShape = new THREE.Shape();
+              lowShape.moveTo(mm(u0), mm(baseY));
+              lowShape.lineTo(mm(u1), mm(baseY));
+              lowShape.lineTo(mm(u1), mm(sill));
+              lowShape.lineTo(mm(u0), mm(sill));
+              lowShape.closePath();
+              pushExtrudedShape(lowShape);
+            }
+
+            // 開口上部（下がり壁・三角垂れ壁）
+            const topMid = getTopY((u0 + u1) / 2);
+            if (op.shape === 'gable') {
+              const peak = Math.min(op.gable_peak_mm ?? (head + 250), topMid - 10);
+              const uMid = (u0 + u1) / 2;
+              addWallSegment(u0, u1, [[u0, head], [uMid, peak], [u1, head]]);
+            } else if (head < topMid - 5) {
+              addWallSegment(u0, u1, [[u0, head], [u1, head]]);
+            }
+
+            // 建具の視覚表現
+            const opH = Math.max(0, head - sill);
+            if (op.type === 'window' && opH > 10) {
+              const glassGeo = new THREE.BoxGeometry(mm(opW), mm(opH), 0.02);
+              const glass = new THREE.Mesh(glassGeo, glassMat);
+              glass.position.set(mm((u0 + u1) / 2), mm(sill + opH / 2), 0);
+              group.add(glass);
+
+              const sashEdges = new THREE.LineSegments(
+                new THREE.EdgesGeometry(new THREE.BoxGeometry(mm(opW), mm(opH), thick * 0.7)),
+                new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.55 })
+              );
+              sashEdges.position.copy(glass.position);
+              group.add(sashEdges);
+            } else if (op.type === 'hinged_door' || op.type === 'sliding_door') {
+              // 建具枠と床面軌跡ガイド
+              const jambGeo = new THREE.BoxGeometry(0.03, mm(opH), thick * 0.9);
+              const jL = new THREE.Mesh(jambGeo, frameMat);
+              jL.position.set(mm(u0) + 0.015, mm(sill + opH / 2), 0);
+              const jR = new THREE.Mesh(jambGeo, frameMat);
+              jR.position.set(mm(u1) - 0.015, mm(sill + opH / 2), 0);
+              group.add(jL, jR);
+
+              const guideMat = new THREE.LineBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.6 });
+              if (op.type === 'sliding_door') {
+                const pts = [
+                  new THREE.Vector3(mm(u0), 0.012, 0),
+                  new THREE.Vector3(mm(u1), 0.012, 0)
+                ];
+                group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), guideMat));
+              } else {
+                // 開き戸の簡易軌跡（90度アーク）
+                const r = mm(opW);
+                const arcPts = [new THREE.Vector3(mm(u0), 0.012, 0), new THREE.Vector3(mm(u0), 0.012, r)];
+                for (let a = 1; a <= 12; a++) {
+                  const rad = (Math.PI / 2) * (1 - a / 12);
+                  arcPts.push(new THREE.Vector3(mm(u0) + Math.cos(rad) * r, 0.012, Math.sin(rad) * r));
+                }
+                group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(arcPts), guideMat));
+              }
+            }
+          }
+          cursor = Math.max(cursor, u1);
+        }
+
+        if (cursor < L - 1) {
+          addWallSegment(cursor, L, [[cursor, baseY], [L, baseY]]);
+        }
+
+        wallGroup.add(group);
+      }
+    }
+
+    function buildStairs(plan) {
+      const stairs = plan.stairs || [];
+      const treadMat = new THREE.MeshStandardMaterial({ color: 0xc9b396, roughness: 0.8 });
+      const edgeMat = new THREE.LineBasicMaterial({ color: 0x475569, transparent: true, opacity: 0.3 });
+
+      for (const st of stairs) {
+        const b = st.bounds_mm;
+        const steps = Math.max(1, st.steps || 13);
+        const yBot = st.bottom_y_mm ?? -2800;
+        const yTop = st.top_y_mm ?? 0;
+        const rise = (yTop - yBot) / steps;
+
+        const wTotal = b.x2 - b.x1;
+        const dTotal = b.z2 - b.z1;
+        const dir = st.direction || 'south_to_north';
+
+        for (let i = 0; i < steps; i++) {
+          const stepTop = yBot + rise * (i + 1);
+          const stepThick = Math.max(40, Math.abs(rise));
+          let sx, sz, sw, sd;
+
+          if (dir === 'south_to_north') {
+            sd = dTotal / steps;
+            sw = wTotal;
+            sx = (b.x1 + b.x2) / 2;
+            sz = b.z2 - sd * (i + 0.5);
+          } else if (dir === 'north_to_south') {
+            sd = dTotal / steps;
+            sw = wTotal;
+            sx = (b.x1 + b.x2) / 2;
+            sz = b.z1 + sd * (i + 0.5);
+          } else if (dir === 'west_to_east') {
+            sw = wTotal / steps;
+            sd = dTotal;
+            sx = b.x1 + sw * (i + 0.5);
+            sz = (b.z1 + b.z2) / 2;
+          } else {
+            sw = wTotal / steps;
+            sd = dTotal;
+            sx = b.x2 - sw * (i + 0.5);
+            sz = (b.z1 + b.z2) / 2;
+          }
+
+          const geo = new THREE.BoxGeometry(mm(sw), mm(stepThick), mm(sd));
+          const mesh = new THREE.Mesh(geo, treadMat);
+          mesh.position.set(mm(sx), mm(stepTop - stepThick / 2), mm(sz));
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          stairGroup.add(mesh);
+
+          const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat);
+          edge.position.copy(mesh.position);
+          stairGroup.add(edge);
+        }
+
+        if (st.label) {
+          const sp = createTextSprite(st.label, 'rgba(51, 65, 85, 0.78)');
+          sp.position.set(mm((b.x1 + b.x2) / 2), mm(yTop) + 0.25, mm((b.z1 + b.z2) / 2));
+          labelGroup.add(sp);
+        }
+      }
+    }
+
+    function buildFixtures(plan) {
+      const fixtures = plan.fixtures || [];
+      const edgeMat = new THREE.LineBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.35 });
+
+      const frontClearMat = new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const frontClearBorder = new THREE.LineBasicMaterial({
+        color: 0xea580c,
+        transparent: true,
+        opacity: 0.65
+      });
+
+      const sideClearMat = new THREE.MeshBasicMaterial({
+        color: 0x06b6d4,
+        transparent: true,
+        opacity: 0.2,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const sideClearBorder = new THREE.LineBasicMaterial({
+        color: 0x0891b2,
+        transparent: true,
+        opacity: 0.6
+      });
+
+      for (const fx of fixtures) {
+        const [cx, cz] = fx.center_mm;
+        const [w_mm, d_mm, h_mm] = fx.size_mm;
+        const elev = fx.elevation_mm ?? 0;
+        const rotRad = THREE.MathUtils.degToRad(fx.rotation_deg ?? 0);
+
+        const w = mm(w_mm);
+        const d = mm(d_mm);
+        const h = mm(h_mm);
+        const y0 = mm(elev);
+
+        const grp = new THREE.Group();
+        grp.position.set(mm(cx), y0, mm(cz));
+        grp.rotation.y = rotRad;
+
+        const bodyGeo = new THREE.BoxGeometry(w, h, d);
+        const bodyMat = new THREE.MeshStandardMaterial({
+          color: fx.color || '#cbd5e1',
+          roughness: 0.72,
+          metalness: 0.05
+        });
+        const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+        bodyMesh.position.y = h / 2;
+        bodyMesh.castShadow = true;
+        bodyMesh.receiveShadow = true;
+        grp.add(bodyMesh);
+
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeo), edgeMat);
+        edges.position.y = h / 2;
+        grp.add(edges);
+
+        // 前面インジケータ（前面方向 +Z が一目でわかる細いライン）
+        const frontBar = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.min(w * 0.5, 0.35), 0.015, 0.015),
+          new THREE.MeshBasicMaterial({ color: 0xf97316 })
+        );
+        frontBar.position.set(0, h + 0.01, d / 2 - 0.015);
+        grp.add(frontBar);
+
+        fixtureGroup.add(grp);
+
+        // クリアランス描画（別グループで一括ON/OFF可能）
+        const cl = fx.clearance_mm || {};
+        const cGrp = new THREE.Group();
+        cGrp.position.copy(grp.position);
+        cGrp.rotation.y = rotRad;
+
+        const addClearBox = (cw, cd, ox, oz, isFront) => {
+          if (cw <= 0.001 || cd <= 0.001) return;
+          const mat = isFront ? frontClearMat : sideClearMat;
+          const border = isFront ? frontClearBorder : sideClearBorder;
+          const ch = Math.min(Math.max(h * 0.45, 0.25), 0.85);
+
+          // 床マット（視認性重視）
+          const padGeo = new THREE.BoxGeometry(cw, 0.016, cd);
+          const pad = new THREE.Mesh(padGeo, mat);
+          pad.position.set(ox, 0.01, oz);
+          cGrp.add(pad);
+
+          // 半透明ボリューム枠
+          const volGeo = new THREE.BoxGeometry(cw, ch, cd);
+          const volLine = new THREE.LineSegments(new THREE.EdgesGeometry(volGeo), border);
+          volLine.position.set(ox, ch / 2, oz);
+          cGrp.add(volLine);
+        };
+
+        if (cl.front > 0) addClearBox(w, mm(cl.front), 0, d / 2 + mm(cl.front) / 2, true);
+        if (cl.back > 0) addClearBox(w, mm(cl.back), 0, -(d / 2 + mm(cl.back) / 2), false);
+        if (cl.left > 0) addClearBox(mm(cl.left), d, -(w / 2 + mm(cl.left) / 2), 0, false);
+        if (cl.right > 0) addClearBox(mm(cl.right), d, w / 2 + mm(cl.right) / 2, 0, false);
+
+        clearanceGroup.add(cGrp);
+
+        // 家具ラベル
+        if (fx.label) {
+          const sp = createTextSprite(fx.label, 'rgba(15, 23, 42, 0.8)');
+          sp.position.set(mm(cx), y0 + h + 0.2, mm(cz));
+          labelGroup.add(sp);
+        }
+      }
+    }
+
+    function buildModuleGrid(plan, bounds) {
+      const mod = mm(plan.meta?.module_mm ?? 910);
+      const minX = Math.floor(bounds.minX / mod) * mod - mod;
+      const maxX = Math.ceil(bounds.maxX / mod) * mod + mod;
+      const minZ = Math.floor(bounds.minZ / mod) * mod - mod;
+      const maxZ = Math.ceil(bounds.maxZ / mod) * mod + mod;
+
+      const pts = [];
+      const y = 0.005;
+      for (let x = minX; x <= maxX + 0.001; x += mod) {
+        pts.push(x, y, minZ, x, y, maxZ);
+      }
+      for (let z = minZ; z <= maxZ + 0.001; z += mod) {
+        pts.push(minX, y, z, maxX, y, z);
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      const lines = new THREE.LineSegments(
+        geo,
+        new THREE.LineBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.22 })
+      );
+      gridGroup.add(lines);
+
+      // 北方向マーカー（N = -Z）
+      const northLabel = createTextSprite('N (北)', 'rgba(37, 99, 235, 0.88)');
+      northLabel.position.set((bounds.minX + bounds.maxX) / 2, 0.2, bounds.minZ - 0.65);
+      gridGroup.add(northLabel);
+    }
+
+    function computePlanBounds(plan) {
+      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+      const touch = (x_mm, z_mm) => {
+        const x = mm(x_mm), z = mm(z_mm);
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      };
+      (plan.zones || []).forEach((z) => {
+        touch(z.bounds_mm.x1, z.bounds_mm.z1);
+        touch(z.bounds_mm.x2, z.bounds_mm.z2);
+      });
+      (plan.walls || []).forEach((w) => {
+        touch(w.start_mm[0], w.start_mm[1]);
+        touch(w.end_mm[0], w.end_mm[1]);
+      });
+      if (!isFinite(minX)) return { minX: 0, minZ: 0, maxX: 6, maxZ: 6 };
+      return { minX, minZ, maxX, maxZ };
+    }
+
+    // --- Render / Rebuild ---
+    function applyVisibility() {
+      // 天井 3段階トグル
+      ceilingGroup.visible = state.ceilingMode !== 0;
+      ceilingGroup.traverse((obj) => {
+        if (obj.isMesh && obj.userData.isCeiling) {
+          if (state.ceilingMode === 1) {
+            obj.material.transparent = true;
+            obj.material.opacity = 0.30;
+            obj.material.depthWrite = false;
+          } else if (state.ceilingMode === 2) {
+            obj.material.transparent = false;
+            obj.material.opacity = 1.0;
+            obj.material.depthWrite = true;
+          }
+          obj.material.needsUpdate = true;
+        }
+      });
+
+      clearanceGroup.visible = state.showClearance;
+      gridGroup.visible = state.showGrid;
+      labelGroup.visible = state.showLabels;
+
+      const ceilLabels = ['天井: 非表示', '天井: 半透明', '天井: 不透明'];
+      const tgC = document.getElementById('tgCeiling');
+      tgC.textContent = ceilLabels[state.ceilingMode];
+      tgC.classList.toggle('active', state.ceilingMode !== 0);
+
+      document.getElementById('tgClearance').classList.toggle('active', state.showClearance);
+      document.getElementById('tgGrid').classList.toggle('active', state.showGrid);
+      document.getElementById('tgLabels').classList.toggle('active', state.showLabels);
+
+      const tgLook = document.getElementById('tgLookMode');
+      tgLook.textContent = state.lookAroundMode ? '操作: 首振り' : '操作: 中心回転';
+      tgLook.classList.toggle('active', state.lookAroundMode);
+    }
+
+    function setLookAroundMode(enabled) {
+      state.lookAroundMode = enabled;
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      if (enabled) {
+        controls.target.copy(camera.position).addScaledVector(forward, 0.05);
+        controls.rotateSpeed = 0.45;
+      } else {
+        controls.target.copy(state.floorCenter);
+        controls.rotateSpeed = 0.85;
+      }
+      controls.update();
+      applyVisibility();
+    }
+
+    function animateCameraTo(posVec, targetVec, fov, enableLookAround) {
+      state.lookAroundMode = enableLookAround;
+      const finalTarget = targetVec.clone();
+      if (enableLookAround) {
+        const dir = targetVec.clone().sub(posVec).normalize();
+        finalTarget.copy(posVec).addScaledVector(dir, 0.05);
+        controls.rotateSpeed = 0.45;
+      } else {
+        controls.rotateSpeed = 0.85;
+      }
+
+      camAnim = {
+        startTime: performance.now(),
+        duration: 280,
+        fromPos: camera.position.clone(),
+        toPos: posVec.clone(),
+        fromTarget: controls.target.clone(),
+        toTarget: finalTarget,
+        fromFov: camera.fov,
+        toFov: fov
+      };
+      applyVisibility();
+    }
+
+    function selectCameraPreset(camId) {
+      state.activeCamId = camId;
+      document.querySelectorAll('#cameraBar .pill').forEach((el) => {
+        el.classList.toggle('active', el.dataset.camId === camId);
+      });
+
+      if (camId === '__overview__') {
+        const span = Math.max(state.floorSpan, 5);
+        const pos = new THREE.Vector3(
+          state.floorCenter.x + span * 0.72,
+          span * 0.88,
+          state.floorCenter.z + span * 0.92
+        );
+        animateCameraTo(pos, state.floorCenter, 46, false);
+        return;
+      }
+
+      if (camId === '__top__') {
+        const span = Math.max(state.floorSpan, 5);
+        const pos = new THREE.Vector3(state.floorCenter.x, span * 1.45, state.floorCenter.z + 0.05);
+        animateCameraTo(pos, state.floorCenter, 42, false);
+        return;
+      }
+
+      const camDef = (state.plan?.cameras || []).find((c) => c.id === camId);
+      if (!camDef) return;
+      const pos = new THREE.Vector3(mm(camDef.pos_mm[0]), mm(camDef.pos_mm[1]), mm(camDef.pos_mm[2]));
+      const tgt = new THREE.Vector3(mm(camDef.target_mm[0]), mm(camDef.target_mm[1]), mm(camDef.target_mm[2]));
+      const isInterior = (camDef.pos_mm[1] ?? 1500) < 2300;
+      animateCameraTo(pos, tgt, camDef.fov ?? 58, isInterior);
+    }
+
+    function rebuildCameraBar(plan) {
+      const bar = document.getElementById('cameraBar');
+      bar.innerHTML = '';
+
+      const presets = [
+        { id: '__overview__', label: '全体俯瞰' },
+        { id: '__top__', label: '真上平面' },
+        ...(plan.cameras || []).map((c) => ({ id: c.id, label: c.label || c.id }))
+      ];
+
+      for (const p of presets) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pill';
+        btn.dataset.camId = p.id;
+        btn.textContent = p.label;
+        btn.addEventListener('click', () => selectCameraPreset(p.id));
+        bar.appendChild(btn);
+      }
+    }
+
+    function validatePlan(data) {
+      if (!data || typeof data !== 'object') throw new Error('JSONのルートがオブジェクトではありません。');
+      if (!Array.isArray(data.zones) && !Array.isArray(data.walls)) {
+        throw new Error('zones または walls 配列が必要です。');
+      }
+      (data.zones || []).forEach((z, idx) => {
+        if (!z.bounds_mm || typeof z.bounds_mm.x1 !== 'number' || typeof z.bounds_mm.x2 !== 'number') {
+          throw new Error(`zones[${idx}] の bounds_mm が不正です。`);
+        }
+      });
+      (data.walls || []).forEach((w, idx) => {
+        if (!Array.isArray(w.start_mm) || !Array.isArray(w.end_mm)) {
+          throw new Error(`walls[${idx}] の start_mm / end_mm が不正です。`);
+        }
+      });
+      (data.fixtures || []).forEach((f, idx) => {
+        if (!Array.isArray(f.center_mm) || !Array.isArray(f.size_mm)) {
+          throw new Error(`fixtures[${idx}] の center_mm / size_mm が不正です。`);
+        }
+      });
+    }
+
+    function loadPlan(planData, jumpToOverview = true) {
+      validatePlan(planData);
+      state.plan = planData;
+
+      [floorGroup, ceilingGroup, wallGroup, stairGroup, fixtureGroup, clearanceGroup, gridGroup, labelGroup]
+        .forEach(disposeGroup);
+
+      const bounds = computePlanBounds(planData);
+      state.floorCenter.set(
+        (bounds.minX + bounds.maxX) / 2,
+        1.1,
+        (bounds.minZ + bounds.maxZ) / 2
+      );
+      state.floorSpan = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ, 4);
+
+      buildZones(planData);
+      buildWalls(planData);
+      buildStairs(planData);
+      buildFixtures(planData);
+      buildModuleGrid(planData, bounds);
+
+      document.getElementById('planTitle').textContent = planData.meta?.name || 'Floor Plan';
+      const wM = (bounds.maxX - bounds.minX).toFixed(2);
+      const dM = (bounds.maxZ - bounds.minZ).toFixed(2);
+      document.getElementById('planMeta').textContent = `${wM}m × ${dM}m / ${planData.meta?.module_mm ?? 910}mm`;
+
+      rebuildCameraBar(planData);
+      applyVisibility();
+
+      if (jumpToOverview) {
+        selectCameraPreset('__overview__');
+      }
+    }
+
+    // --- UI Wiring ---
+    document.getElementById('tgCeiling').addEventListener('click', () => {
+      state.ceilingMode = (state.ceilingMode + 1) % 3;
+      applyVisibility();
+    });
+    document.getElementById('tgClearance').addEventListener('click', () => {
+      state.showClearance = !state.showClearance;
+      applyVisibility();
+    });
+    document.getElementById('tgGrid').addEventListener('click', () => {
+      state.showGrid = !state.showGrid;
+      applyVisibility();
+    });
+    document.getElementById('tgLabels').addEventListener('click', () => {
+      state.showLabels = !state.showLabels;
+      applyVisibility();
+    });
+    document.getElementById('tgLookMode').addEventListener('click', () => {
+      setLookAroundMode(!state.lookAroundMode);
+    });
+
+    const modal = document.getElementById('jsonModal');
+    const jsonInput = document.getElementById('jsonInput');
+    const jsonError = document.getElementById('jsonError');
+
+    function openModal() {
+      jsonError.style.display = 'none';
+      jsonInput.value = JSON.stringify(state.plan, null, 2);
+      modal.classList.add('open');
+    }
+
+    function closeModal() {
+      modal.classList.remove('open');
+    }
+
+    document.getElementById('btnOpenJson').addEventListener('click', openModal);
+    document.getElementById('btnCloseJson').addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    document.getElementById('btnFormatJson').addEventListener('click', () => {
+      try {
+        const parsed = JSON.parse(jsonInput.value);
+        jsonInput.value = JSON.stringify(parsed, null, 2);
+        jsonError.style.display = 'none';
+      } catch (err) {
+        jsonError.textContent = `JSON構文エラー: ${err.message}`;
+        jsonError.style.display = 'block';
+      }
+    });
+
+    document.getElementById('btnCopyJson').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(jsonInput.value);
+        showToast('JSONをコピーしました');
+      } catch {
+        jsonInput.select();
+        document.execCommand('copy');
+        showToast('JSONをコピーしました');
+      }
+    });
+
+    document.getElementById('btnResetDefault').addEventListener('click', () => {
+      localStorage.removeItem(STORAGE_KEY);
+      jsonInput.value = JSON.stringify(DEFAULT_PLAN, null, 2);
+      jsonError.style.display = 'none';
+      loadPlan(DEFAULT_PLAN, true);
+      showToast('初期サンプルに戻しました');
+    });
+
+    document.getElementById('btnApplyJson').addEventListener('click', () => {
+      try {
+        const parsed = JSON.parse(jsonInput.value);
+        loadPlan(parsed, true);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+        jsonError.style.display = 'none';
+        closeModal();
+        showToast('間取りを更新・保存しました');
+      } catch (err) {
+        jsonError.textContent = `適用エラー: ${err.message}`;
+        jsonError.style.display = 'block';
+      }
+    });
+
+    // --- Resize & Loop ---
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      if (camAnim) {
+        const t = Math.min(1, (performance.now() - camAnim.startTime) / camAnim.duration);
+        const ease = 1 - Math.pow(1 - t, 3);
+        camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, ease);
+        controls.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, ease);
+        camera.fov = camAnim.fromFov + (camAnim.toFov - camAnim.fromFov) * ease;
+        camera.updateProjectionMatrix();
+        if (t >= 1) camAnim = null;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // --- Boot ---
+    let initialPlan = DEFAULT_PLAN;
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        initialPlan = JSON.parse(saved);
+      }
+    } catch {
+      initialPlan = DEFAULT_PLAN;
+    }
+
+    loadPlan(initialPlan, true);
+    animate();
+  </script>
+</body>
+</html>
